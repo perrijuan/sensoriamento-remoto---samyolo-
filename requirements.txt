@@ -1,0 +1,38 @@
+# =============================================================================
+# Dependencias do pipeline de sensoriamento remoto SAM 3.1 + YOLO
+# =============================================================================
+# Instale dentro de um ambiente virtual (conda ou venv) com Python >= 3.12.
+#
+# IMPORTANTE sobre o PyTorch:
+#   O SAM 3.1 exige PyTorch >= 2.7 com CUDA >= 12.6. A linha do torch abaixo
+#   instala a build de CPU por padrao; para GPU (recomendado, voce tem 7 GB
+#   de VRAM) instale a build CUDA ANTES de rodar este requirements:
+#
+#       pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+#
+#   Depois rode:  pip install -r requirements.txt
+# =============================================================================
+
+# --- Núcleo de deep learning / modelos -------------------------------------
+torch>=2.7            # backend de tensores/GPU (instale a build CUDA, ver acima)
+torchvision>=0.18
+ultralytics>=8.4.0    # API limpa para SAM 3 (SAM3SemanticPredictor) e YOLO
+
+# --- Geoprocessamento / leitura de TIFF e bandas ---------------------------
+rasterio>=1.3         # leitura/escrita de GeoTIFF multibanda, janelas (tiling), CRS/transform
+shapely>=2.0          # geometrias (usado na vetorizacao)
+# geopandas e opcional: facilita exportar shapefile/GeoPackage. Descomente se quiser.
+# geopandas>=0.14
+
+# --- Processamento de imagem / numerico ------------------------------------
+numpy>=1.26
+opencv-python>=4.9    # redimensionamento, morfologia, overlays
+pillow>=10.0          # I/O de PNG para visualizacao
+
+# --- Utilitarios -----------------------------------------------------------
+pyyaml>=6.0           # leitura do config.yaml
+tqdm>=4.66            # barra de progresso no tiling
+huggingface-hub>=0.25 # download dos checkpoints SAM 3.1 (requer acesso aprovado)
+
+# --- Comparacao / banco de experimentos ------------------------------------
+marimo>=0.10          # notebook reativo p/ comparar runs e blocos (sqlite3 = stdlib)

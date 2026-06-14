@@ -1,0 +1,140 @@
+# =============================================================================
+# CONFIGURACAO DO PIPELINE DE SENSORIAMENTO REMOTO  (SAM 3.1 + YOLO)
+# =============================================================================
+# Tudo o que controla o comportamento do pipeline vive aqui. Edite este arquivo
+# em vez de mexer no codigo. Cada bloco esta comentado.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# 1) ENTRADA / SAIDA
+# -----------------------------------------------------------------------------
+io:
+  # Caminho do GeoTIFF de entrada. Pode ser:
+  #   - um composite multibanda (ex.: a sua "imagem final/Composite_Clip.tif")
+  #   - OU deixe 'input' nulo e use 'band_files' abaixo para empilhar bandas soltas.
+  input: "../AULA 07.05/imagem final/Composite_Clip.tif"
+
+  # (Opcional) Empilhar bandas a partir de arquivos .tif separados.
+  # Se preenchido, tem prioridade sobre 'input'. A ordem aqui define o indice 1..N.
+  # Exemplo para Landsat 9 (B1..B7):
+  band_files: []
+  #   - "../AULA 07.05/BANDAS/Landsat9B1.tif"
+  #   - "../AULA 07.05/BANDAS/Landsat9B2.tif"
+  #   - "../AULA 07.05/BANDAS/Landsat9B3.tif"
+  #   - "../AULA 07.05/BANDAS/Landsat9B4.tif"
+  #   - "../AULA 07.05/BANDAS/Landsat9B5.tif"
+  #   - "../AULA 07.05/BANDAS/Landsat9B6.tif"
+  #   - "../AULA 07.05/BANDAS/Landsat9B7.tif"
+
+  output_dir: "saida"   # pasta onde tudo sera salvo (criada se nao existir)
+
+# -----------------------------------------------------------------------------
+# 2) SELECAO E NORMALIZACAO DE BANDAS
+# -----------------------------------------------------------------------------
+# O SAM/YOLO recebem uma imagem RGB de 8 bits. Aqui voce escolhe QUAIS 3 bandas
+# do TIFF viram R, G, B. Os indices sao 1-based (banda 1 = primeira).
+#
+# Landsat 9 OLI (cor natural):  R=B4, G=B3, B=B2  ->  [4, 3, 2]
+# Falsa-cor (vegetacao realcada): R=B5(NIR), G=B4, B=B3  ->  [5, 4, 3]
+bands:
+  rgb: [4, 3, 2]        # ajuste conforme a ordem das bandas do SEU arquivo
+
+  # Esticamento de contraste por percentis (stretch) para mapear -> 0..255.
+  # Robusto a outliers. 2/98 e um bom padrao para imagens de satelite.
+  stretch_percentiles: [2, 98]
+
+  # Se o TIFF tiver valor "nodata", pixels nodata viram pretos e sao ignorados.
+  respect_nodata: true
+
+# -----------------------------------------------------------------------------
+# 3) CLASSES A SEGMENTAR
+# -----------------------------------------------------------------------------
+# Cada classe tem:
+#   id      -> valor inteiro gravado no raster de saida (0 = fundo/nao classificado)
+#   color   -> cor RGB para a visualizacao
+#   prompts -> frases de texto (em INGLES; o SAM 3 foi treinado em ingles) que
+#              descrevem a classe. Use varias frases para aumentar o recall.
+#   method  -> "text"   = so prompt de texto do SAM 3.1 (ideal p/ classes "stuff")
+#              "yolo"   = YOLO detecta caixas -> SAM refina (ideal p/ instancias)
+#              "hybrid" = roda os dois e une as mascaras
+#   yolo_classes -> (so p/ method yolo/hybrid) nomes de classes do modelo YOLO
+#                   que mapeiam para esta classe. Vazio = usa todas as deteccoes.
+classes:
+  - {id: 1, name: "mar",     color: [0, 90, 200],   method: "text",
+     prompts: ["sea", "ocean water", "body of water"]}
+
+  - {id: 2, name: "areia",   color: [237, 201, 130], method: "text",
+     prompts: ["sand", "beach", "bare soil"]}
+
+  - {id: 3, name: "arvores", color: [34, 139, 34],   method: "hybrid",
+     prompts: ["trees", "forest", "green vegetation", "tree canopy"],
+     yolo_classes: []}
+
+  - {id: 4, name: "ruas",    color: [128, 128, 128], method: "text",
+     prompts: ["road", "street", "paved road", "asphalt"]}
+
+  - {id: 5, name: "predios", color: [220, 20, 60],   method: "hybrid",
+     prompts: ["building", "buildings", "rooftop", "house"],
+     yolo_classes: []}
+
+# Prioridade de resolucao de conflito quando 2 classes reivindicam o mesmo pixel.
+# Vence a classe de MAIOR confianca; em empate, a que vier antes nesta lista.
+conflict: "by_score"   # "by_score" | "by_order"
+
+# -----------------------------------------------------------------------------
+# 4) MODELOS
+# -----------------------------------------------------------------------------
+models:
+  sam3:
+    # Checkpoint do SAM 3.1. Baixe de huggingface.co/facebook/sam3 (requer acesso)
+    # e aponte o caminho local, OU deixe "sam3.pt" para o Ultralytics resolver.
+    weights: "sam3.pt"
+    conf: 0.25          # confianca minima das mascaras
+    half: true          # FP16 -> ESSENCIAL para caber em 7 GB de VRAM
+
+  yolo:
+    enabled: true       # se false, classes "yolo"/"hybrid" caem para "text"
+    # Pesos do YOLO. "yolo11n.pt" (nano) e o mais leve.
+    # Para predios/arvores reais, troque por um YOLO TREINADO no seu dominio.
+    weights: "yolo11n.pt"
+    conf: 0.25
+    imgsz: 1024
+    half: true
+
+# -----------------------------------------------------------------------------
+# 5) TILING (JANELAMENTO)  -- chave para caber em 7 GB e processar imagens grandes
+# -----------------------------------------------------------------------------
+tiling:
+  tile_size: 1024       # lado do tile em pixels. Se der OOM, reduza p/ 768 ou 512.
+  overlap: 128          # sobreposicao entre tiles (evita costura nas bordas)
+  # Pula tiles totalmente nodata/pretos (acelera muito em recortes irregulares).
+  skip_empty: true
+
+# -----------------------------------------------------------------------------
+# 6) POS-PROCESSAMENTO E SAIDA
+# -----------------------------------------------------------------------------
+postprocess:
+  min_area_px: 25       # remove manchas menores que isto (ruido), em pixels
+  morph_close: 3        # fechamento morfologico (0 = desligado) p/ preencher buracos
+  vectorize: true       # exporta poligonos por classe em GeoJSON (georreferenciado)
+  save_overlay: true    # salva PNG com as mascaras sobrepostas a imagem RGB
+  save_per_class: false # salva uma mascara binaria GeoTIFF por classe
+
+# -----------------------------------------------------------------------------
+# 7) HARDWARE
+# -----------------------------------------------------------------------------
+device: "cuda"          # "auto" | "cuda" | "cpu". auto usa GPU se disponivel.
+
+# -----------------------------------------------------------------------------
+# 8) COMPARACAO POR BLOCOS + BANCO DE DADOS + NOTEBOOK
+# -----------------------------------------------------------------------------
+# A cada execucao a imagem de saida e dividida numa grade de BLOCOS (recortes
+# RGB x overlay) salvos em PNG, e os parametros/metricas/bandas sao gravados num
+# banco SQLite que ACUMULA todas as execucoes. Um notebook marimo le esse banco
+# e permite comparar runs e blocos lado a lado.
+comparacao:
+  enabled: true
+  grid: [8, 8]                       # divide a saida em (linhas, colunas) de blocos
+  db_path: "saida/experimentos.db"   # banco SQLite (acumula todas as execucoes)
+  notebook: "saida/comparar.py"      # notebook marimo gerado (marimo edit/run)
+  overlay_alpha: 0.5                 # opacidade das classes no recorte overlay
